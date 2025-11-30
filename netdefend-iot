@@ -1,0 +1,22 @@
+NETDEFEND/
+│
+├── frontend/
+│   ├── src/
+│   ├── index.html
+│   ├── script.js
+│   └── style.css
+│
+├── MachineLearningCSV/        # Training dataset
+├── netdefend_software/
+│   ├── __init__.py
+│   ├── blockchain.py
+│   ├── netdefend.py           # Main backend Flask app
+│   ├── raspberry_pi_client.py # Raspberry Pi client
+│   ├── self_heal.py           # Self-healing logic
+│   ├── xai_module.py          # Explainable AI (SHAP)
+│
+├── netdefend_train.py         # ML model training
+├── rf_netdefend_model.pkl     # Trained Random Forest model
+├── features.txt               # Model features list
+├── requirements.txt
+└── netdefend-iot              # (Optional module)

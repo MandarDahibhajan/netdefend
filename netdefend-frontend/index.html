@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NetDefend - ML-Powered Network Security</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <div class="logo">
+                <div class="logo-icon">
+                    <img src="https://encrypted-tbn1.gstatic.com/images?q=tbn:ANd9GcQJUr1SDO0WLbjdfbQGYDblqchdbmOT_nxApM-Wi7IcJHI4ygC3" alt="">
+                </div>
+                <div class="logo-text">
+                    <h1>NetDefend</h1>
+                    <p>ML-Powered Network Security</p>
+                </div>
+            </div>
+            <div class="backend-status offline" id="backendStatus">
+                Backend Offline
+            </div>
+        </header>
+
+        <main>
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="stat-icon packets">
+                        <img src="https://tse2.mm.bing.net/th/id/OIP.KwWfEzHNZX-hTW-8YKeKewHaHa?pid=Api&P=0&h=180" alt="">
+                    </div>
+                    <div class="stat-content">
+                        <h3>Packets Analyzed</h3>
+                        <div class="stat-value" id="packetsAnalyzed">0</div>
+                        <div class="stat-subtext" id="packetsChange"></div>
+                    </div>
+                </div>
+
+                <div class="stat-card">
+                    <div class="stat-icon connections">
+                        <img src="https://img.freepik.com/premium-vector/logo-design-global-connection-logo-design-template-icon-vector-symbol-creative-idea_173603-2926.jpg?w=2000" alt="">
+                    </div>
+                    <div class="stat-content">
+                        <h3>Active Connections</h3>
+                        <div class="stat-value" id="activeConnections">0</div>
+                        <div class="stat-subtext" id="connectionsChange"></div>
+                    </div>
+                </div>
+
+                <div class="stat-card">
+                    <div class="stat-icon threats">
+                        <img src="https://gccassociation.org/wp-content/uploads/2021/04/sustainability_icons_self-healing-1-768x921.png" alt="">
+                    </div>
+                    <div class="stat-content">
+                        <h3>Self Heal</h3>
+                        <div class="stat-value" id="threatsBlocked">0</div>
+                        <div class="stat-subtext" id="systemStatus">All systems secure</div>
+                    </div>
+                </div>
+
+                <div class="stat-card">
+                    <div class="stat-icon backend">
+                        <img src="https://static.vecteezy.com/system/resources/previews/020/121/474/original/backend-icon-design-free-vector.jpg" alt="">
+                    </div>
+                    <div class="stat-content">
+                        <h3>Backend Status</h3>
+                        <div class="stat-value" id="backendState">Offline</div>
+                        <div class="stat-subtext" id="backendSubtext"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="sections-grid">
+                <section class="activity-section">
+                    <h2>Recent Activity</h2>
+                    <div class="activity-list" id="activityList"></div>
+                </section>
+
+                <section class="status-section">
+                    <h2>System Status</h2>
+                    <div class="status-list">
+                        <div class="status-item">
+                            <span class="status-label">ML Model</span>
+                            <span class="status-value" id="mlStatus">Inactive</span>
+                        </div>
+                        <div class="status-item">
+                            <span class="status-label">Features</span>
+                            <span class="status-value" id="featuresStatus">Loading</span>
+                        </div>
+                        <div class="status-item">
+                            <span class="status-label">Monitoring</span>
+                            <span class="status-value" id="monitoringStatus">Stopped</span>
+                        </div>
+                        <div class="status-item">
+                            <span class="status-label">Network</span>
+                            <span class="status-value" id="networkStatus">Disconnected</span>
+                        </div>
+                    </div>
+                </section>
+            </div>
+
+            <div class="logs-button">
+                <button id="viewLogs">View Detailed Logs</button>
+            </div>
+        </main>
+    </div>
+    <script src="app.js"></script>
+</body>
+</html>

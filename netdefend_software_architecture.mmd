@@ -1,0 +1,235 @@
+import time
+import json
+import queue
+import threading
+import random
+import socket
+import argparse
+from datetime import datetime
+import os
+import csv
+import uuid
+import requests
+from requests.exceptions import RequestException
+
+# ---------------- CONFIG ----------------
+BACKEND_URL = "http://0.0.0.0:5000/ingest"   # change to your laptop IP / endpoint
+API_KEY = "supersecret-apikey-from-backend"
+SEND_INTERVAL = 3         # seconds between simulated events
+MAX_QUEUE_SIZE = 1000
+RETRY_MAX = 4
+RETRY_BACKOFF = 1         # initial backoff seconds
+FEATURES_PATH = "features.txt"   # optional, if present we'll use these names
+DEFAULT_NUM_FEATURES = 77
+
+# ---------------- HELPER: load features ----------------
+def load_feature_names(path=FEATURES_PATH, fallback=DEFAULT_NUM_FEATURES):
+    if os.path.exists(path):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                names = [line.strip() for line in f if line.strip()]
+            if len(names) == 0:
+                raise ValueError("empty features file")
+            return names
+        except Exception:
+            pass
+    # fallback generic names
+    return [f"f{i}" for i in range(fallback)]
+
+FEATURE_NAMES = load_feature_names()
+
+# ---------------- event generation ----------------
+ATTACK_TYPES = ["DDoS", "PortScan", "SQL_Injection", "XSS", "Normal"]
+
+def rand_ip():
+    return ".".join(str(random.randint(1, 254)) for _ in range(4))
+
+def generate_feature_vector(for_type):
+    """
+    Create a numeric feature vector (list of floats) influenced by attack type.
+    This is intentionally simple — replace with real feature generation if you have specs.
+    """
+    n = len(FEATURE_NAMES)
+    base = [random.gauss(0, 1) for _ in range(n)]
+
+    # Inject type-specific patterns so model has signal
+    if for_type == "DDoS":
+        for i in range(min(10, n)):
+            base[i] += random.uniform(3, 7)
+    elif for_type == "PortScan":
+        for i in range(min(8, n)):
+            base[i] += random.uniform(1.5, 4)
+    elif for_type == "SQL_Injection":
+        for i in range(min(6, n)):
+            base[i] += random.uniform(2, 5)
+    elif for_type == "XSS":
+        for i in range(min(5, n)):
+            base[i] += random.uniform(1, 3)
+    # Normal: small noise only
+    return [float(round(x, 6)) for x in base]
+
+def make_event(kind=None):
+    kind = kind or random.choice(ATTACK_TYPES)
+    src = rand_ip()
+    dst_port = random.choice([22, 80, 443, 8080, 3306, 53, random.randint(1024, 65535)])
+    dst = f"10.0.{random.randint(0,5)}.{random.randint(1,254)}:{dst_port}"
+    ts = datetime.utcnow().isoformat() + "Z"
+    features = generate_feature_vector(kind)
+    event = {
+        "id": f"sim-{int(time.time())}-{uuid.uuid4().hex[:6]}",
+        "device": socket.gethostname(),
+        "timestamp": ts,
+        "type": kind.lower(),
+        "src_ip": src,
+        "dest": dst,
+        # include both named features and raw list to be flexible on backend
+        "features": {FEATURE_NAMES[i]: features[i] for i in range(len(FEATURE_NAMES))},
+        "features_list": features,
+        "details": {
+            "simulated": True,
+            "attack_type": kind,
+        }
+    }
+    return event
+
+# ---------------- QUEUE + SENDER ----------------
+q = queue.Queue(maxsize=MAX_QUEUE_SIZE)
+
+def send_payload(payload):
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {API_KEY}"
+    }
+    attempt = 0
+    backoff = RETRY_BACKOFF
+    while attempt < RETRY_MAX:
+        try:
+            resp = requests.post(BACKEND_URL, json=payload, headers=headers, timeout=10)
+            if resp.status_code == 200:
+                print(f"[{datetime.utcnow().isoformat()}] Sent OK: {payload.get('id')}")
+                return True
+            else:
+                print(f"[WARN] Server responded {resp.status_code}: {resp.text}")
+        except RequestException as e:
+            print(f"[WARN] Send failed: {e}")
+        attempt += 1
+        time.sleep(backoff)
+        backoff *= 2
+    return False
+
+def worker():
+    while True:
+        payload = q.get()
+        if payload is None:
+            break
+        ok = send_payload(payload)
+        if not ok:
+            # requeue once and wait a bit
+            try:
+                print("[WARN] Requeueing payload:", payload.get("id"))
+                q.put(payload, timeout=5)
+                time.sleep(5)
+            except queue.Full:
+                print("[ERROR] Queue full; dropping payload:", payload.get("id"))
+        q.task_done()
+
+# start worker thread
+worker_thread = threading.Thread(target=worker, daemon=True)
+worker_thread.start()
+
+def enqueue(event):
+    try:
+        q.put(event, timeout=1)
+        print(f"[{datetime.utcnow().isoformat()}] Enqueued {event.get('id')} ({event.get('type')})")
+    except queue.Full:
+        print("[ERROR] Queue full, dropping event:", event.get("id"))
+
+# ---------------- replay CSV (optional) ----------------
+def replay_csv(path, interval=2):
+    """
+    Replay a CSV file. If CSV contains feature columns matching FEATURES_NAMES,
+    those will be used. Otherwise, rows will be wrapped as details.
+    """
+    if not os.path.exists(path):
+        raise FileNotFoundError(path)
+    with open(path, newline='', encoding='utf-8') as csvfile:
+        reader = csv.DictReader(csvfile)
+        for row in reader:
+            # try to build event from row
+            kind = row.get("type") or row.get("label") or "simulated"
+            src = row.get("src_ip") or rand_ip()
+            dst = row.get("dest") or f"10.0.0.{random.randint(1,254)}:80"
+            ts = row.get("timestamp") or (datetime.utcnow().isoformat() + "Z")
+            # collect features if present
+            features_list = []
+            features_map = {}
+            for i, name in enumerate(FEATURE_NAMES):
+                if name in row and row[name] != "":
+                    try:
+                        v = float(row[name])
+                    except:
+                        v = 0.0
+                else:
+                    v = random.gauss(0, 1)
+                features_list.append(v)
+                features_map[name] = v
+            event = {
+                "id": f"replay-{int(time.time())}-{uuid.uuid4().hex[:4]}",
+                "device": socket.gethostname(),
+                "timestamp": ts,
+                "type": kind,
+                "src_ip": src,
+                "dest": dst,
+                "features": features_map,
+                "features_list": features_list,
+                "details": {"replay_row": row}
+            }
+            enqueue(event)
+            time.sleep(interval)
+
+# ---------------- CLI / main loop ----------------
+def main(simulate_rate=SEND_INTERVAL, simulate=True, replay_file=None):
+    print("FEATURES loaded:", len(FEATURE_NAMES))
+    if replay_file:
+        print("Starting replay from CSV:", replay_file)
+        replay_csv(replay_file, interval=simulate_rate)
+        return
+
+    try:
+        if simulate:
+            print("Starting simulation. Sending events every", simulate_rate, "seconds.")
+            while True:
+                # weighted pick (more normals than attacks)
+                kind = random.choices(ATTACK_TYPES, weights=[8, 2, 2, 1, 1])[0]
+                evt = make_event(kind)
+                enqueue(evt)
+                time.sleep(simulate_rate)
+        else:
+            print("simulate=False but no live-collection implemented. Use simulate or replay.")
+    except KeyboardInterrupt:
+        print("Shutting down simulator.")
+    finally:
+        # stop worker
+        q.put(None)
+        worker_thread.join(timeout=2)
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Simulated Pi client for NetDefend IoT")
+    parser.add_argument("--backend", "-b", help="Backend ingest URL (overrides config)", default=None)
+    parser.add_argument("--apikey", "-k", help="API key header", default=None)
+    parser.add_argument("--rate", "-r", type=float, default=SEND_INTERVAL, help="seconds between events")
+    parser.add_argument("--replay", help="CSV file to replay instead of live simulation", default=None)
+    parser.add_argument("--once", action="store_true", help="send a single event then exit")
+    args = parser.parse_args()
+
+    if args.backend:
+        BACKEND_URL = args.backend
+    if args.apikey:
+        API_KEY = args.apikey
+
+    if args.once:
+        e = make_event()
+        enqueue(e)
+        time.sleep(1)
+    else:
+        main(simulate_rate=args.rate, simulate=True, replay_file=args.replay)

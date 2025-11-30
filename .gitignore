@@ -1,0 +1,4 @@
+﻿*.pkl
+netdefend_software/MachineLearningCSV/
+.venv/
+__pycache__/
